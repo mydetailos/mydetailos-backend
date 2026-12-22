@@ -92,6 +92,51 @@ export function addMonths(date: Date, months: number): Date {
   return d;
 }
 
+/** Subscription period end: start date plus the selected term. */
+export function expiryFromStartAndTerm(
+  startsAt: Date | null | undefined,
+  termMonths: number,
+  fallbackStart: Date = new Date()
+): Date {
+  return addMonths(startsAt ?? fallbackStart, normalizeTermMonths(termMonths));
+}
+
+function utcDateKey(value: Date | null | undefined): string | null {
+  if (!value) return null;
+  return value.toISOString().slice(0, 10);
+}
+
+/**
+ * When an admin changes the term, expiry follows start + new term unless they
+ * also sent a different expiry date.
+ */
+export function resolvePatchedExpiry(input: {
+  currentExpiresAt: Date | null;
+  currentTermMonths: number;
+  nextTermMonths: number;
+  startsAt: Date | null;
+  requestedExpiresAt?: Date | null;
+}): Date | null {
+  const termChanged =
+    normalizeTermMonths(input.nextTermMonths) !== normalizeTermMonths(input.currentTermMonths);
+  const requested = input.requestedExpiresAt;
+  const requestedProvided = requested !== undefined;
+
+  if (!termChanged) {
+    return requestedProvided ? requested : input.currentExpiresAt;
+  }
+
+  const computed = expiryFromStartAndTerm(input.startsAt, input.nextTermMonths);
+  if (!requestedProvided) return computed;
+
+  const requestedKey = utcDateKey(requested);
+  const currentKey = utcDateKey(input.currentExpiresAt);
+  if (requestedKey && currentKey && requestedKey === currentKey) {
+    return computed;
+  }
+  return requested ?? computed;
+}
+
 export function normalizeTermMonths(raw: number | null | undefined): number {
   if (raw === 1 || raw === 3 || raw === 12 || raw === 24 || raw === 36 || raw === 60) return raw;
   return 12;

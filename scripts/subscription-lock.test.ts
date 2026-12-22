@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   addMonths,
+  expiryFromStartAndTerm,
+  resolvePatchedExpiry,
   daysUntilExpiry,
   graceOrLockStatus,
   isExportLocked,
@@ -42,6 +44,39 @@ describe("subscription-lock", () => {
     assert.equal(termLabelFromMonths(12), "1 year");
     assert.equal(termLabelFromMonths(24), "2 years");
     assert.equal(termLabelFromMonths(36), "3 years");
+  });
+
+  it("sets expiry from start date plus the selected term", () => {
+    const start = new Date("2026-12-20T00:00:00.000Z");
+    assert.equal(expiryFromStartAndTerm(start, 1).toISOString().slice(0, 10), "2027-01-20");
+    assert.equal(expiryFromStartAndTerm(start, 3).toISOString().slice(0, 10), "2027-03-20");
+  });
+
+  it("recomputes expiry when term changes and the old expiry is resent", () => {
+    const start = new Date("2026-12-20T00:00:00.000Z");
+    const oldExpiry = new Date("2027-12-20T00:00:00.000Z");
+    const next = resolvePatchedExpiry({
+      currentExpiresAt: oldExpiry,
+      currentTermMonths: 12,
+      nextTermMonths: 3,
+      startsAt: start,
+      requestedExpiresAt: oldExpiry,
+    });
+    assert.equal(next?.toISOString().slice(0, 10), "2027-03-20");
+  });
+
+  it("keeps a manually edited expiry when term also changes", () => {
+    const start = new Date("2026-12-20T00:00:00.000Z");
+    const oldExpiry = new Date("2027-12-20T00:00:00.000Z");
+    const manual = new Date("2027-04-01T00:00:00.000Z");
+    const next = resolvePatchedExpiry({
+      currentExpiresAt: oldExpiry,
+      currentTermMonths: 12,
+      nextTermMonths: 3,
+      startsAt: start,
+      requestedExpiresAt: manual,
+    });
+    assert.equal(next?.toISOString().slice(0, 10), "2027-04-01");
   });
 
   describe("isSubscriptionFullyExpired", () => {

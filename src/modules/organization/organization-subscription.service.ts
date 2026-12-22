@@ -39,6 +39,7 @@ import {
   graceOrLockStatus,
   isExportLocked,
   normalizeTermMonths,
+  resolvePatchedExpiry,
   termLabelFromMonths,
   type GraceOrLockStatus,
 } from "../../lib/subscription-lock.js";
@@ -606,10 +607,15 @@ export async function patchOrganizationSubscription(
   const oldMaxUsers = effectiveMaxUsers(parsePlanLimits(sub.limits), sub.maxUsersOverride);
   const newMaxUsers = effectiveMaxUsers(nextLimits, nextUsersOverride);
 
-  const nextExpires =
-    input.expiresAt !== undefined ? input.expiresAt : resolveExpiresAt(sub);
   const nextTerm =
     input.termMonths !== undefined ? normalizeTermMonths(input.termMonths) : normalizeTermMonths(sub.termMonths);
+  const nextExpires = resolvePatchedExpiry({
+    currentExpiresAt: resolveExpiresAt(sub),
+    currentTermMonths: sub.termMonths,
+    nextTermMonths: nextTerm,
+    startsAt: input.startsAt !== undefined ? input.startsAt : sub.startsAt,
+    requestedExpiresAt: input.expiresAt,
+  });
 
   const before = {
     planCode: sub.planCode,
