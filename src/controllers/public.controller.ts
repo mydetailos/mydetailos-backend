@@ -154,20 +154,8 @@ export async function postPublicSignupSendOtp(req: Request, res: Response, next:
     const body = signupOtpSendSchema.parse(req.body);
     const clientIp = getClientIp(req);
 
-    // 1. Check if an account with this mobile number already exists
-    const existingPhoneUser = await findActiveUserByTenDigitPhone(body.phone);
-    if (existingPhoneUser) {
-      res.status(409).json({
-        data: null,
-        error: {
-          message: "An account with this mobile number already exists. Please log in.",
-          code: "PHONE_EXISTS",
-        },
-      });
-      return;
-    }
-
-    // 2. Check if an account with this email already exists (if email is provided)
+    // 1. Check if an account with this email already exists (if email is provided).
+    // Checked first so that when both match, the login page can be prefilled with the email.
     if (body.email?.trim()) {
       const existingEmailUser = await prisma.user.findUnique({
         where: { email: body.email.trim().toLowerCase() },
@@ -183,6 +171,19 @@ export async function postPublicSignupSendOtp(req: Request, res: Response, next:
         });
         return;
       }
+    }
+
+    // 2. Check if an account with this mobile number already exists
+    const existingPhoneUser = await findActiveUserByTenDigitPhone(body.phone);
+    if (existingPhoneUser) {
+      res.status(409).json({
+        data: null,
+        error: {
+          message: "An account with this mobile number already exists. Please log in.",
+          code: "PHONE_EXISTS",
+        },
+      });
+      return;
     }
 
     // 3. Rate limiting & resend cooldown check
@@ -464,6 +465,19 @@ export async function postPublicSignup(req: Request, res: Response, next: NextFu
     }
     const businessName = (body.businessName ?? body.companyName ?? "").trim();
     const ownerName = (body.ownerName ?? body.name ?? "").trim();
+
+    // The mobile number may have been registered since the code was sent.
+    // (A repeated email is rejected by provisionOrganization.)
+    if (await findActiveUserByTenDigitPhone(phoneTen)) {
+      res.status(409).json({
+        data: null,
+        error: {
+          message: "An account with this mobile number already exists. Please log in.",
+          code: "PHONE_EXISTS",
+        },
+      });
+      return;
+    }
 
     if (body.referralCode?.trim()) {
       const resolved = await resolvePlatformReferral({ raw: body.referralCode });

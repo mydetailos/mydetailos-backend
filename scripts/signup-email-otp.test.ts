@@ -6,8 +6,10 @@ process.env.NODE_ENV = "production";
 process.env.SIGNUP_OTP_CHANNEL = "email";
 process.env.RESEND_API_KEY = "re_test_key";
 
-const { postPublicSignupSendOtp } = await import("../src/controllers/public.controller.js");
-const { verifyAndConsumeSignupOtp, _resetOtpStateForTesting } = await import(
+const { postPublicSignupSendOtp, postPublicSignup } = await import(
+  "../src/controllers/public.controller.js"
+);
+const { verifyAndConsumeSignupOtp, issueSignupOtp, _resetOtpStateForTesting } = await import(
   "../src/modules/auth/login-otp.service.js"
 );
 const { prisma } = await import("../src/lib/prisma.js");
@@ -22,7 +24,7 @@ globalThis.fetch = (async (_url: unknown, init?: { body?: unknown }) => {
   });
 }) as typeof fetch;
 
-async function send(body: Record<string, unknown>) {
+async function send(body: Record<string, unknown>, handler = postPublicSignupSendOtp) {
   const out: { status: number; body: any } = { status: 200, body: null };
   const res = {
     status(code: number) {
@@ -35,7 +37,7 @@ async function send(body: Record<string, unknown>) {
     },
   };
   let failure: unknown;
-  await postPublicSignupSendOtp(
+  await handler(
     { body, headers: {}, ip: "127.0.0.1", socket: {} } as never,
     res as never,
     (e: unknown) => {
@@ -71,6 +73,41 @@ describe("Signup OTP by email", () => {
     const out = await send({ phone: "9000000102" });
     assert.equal(out.status, 400);
     assert.equal(out.body.error.code, "EMAIL_REQUIRED");
+  });
+
+  it("asks an existing owner to log in instead of sending a code", async (t) => {
+    const user = await prisma.user.findFirst({
+      where: { isActive: true, organization: { isActive: true } },
+      select: { email: true, phone: true },
+    });
+    if (!user) return t.skip("no user in the local database");
+    const ten = user.phone.replace(/\D/g, "").slice(-10);
+    _resetOtpStateForTesting();
+    sent = [];
+
+    // Both match: the email is reported.
+    const both = await send({ phone: ten, email: user.email });
+    assert.equal(both.body.error.code, "EMAIL_EXISTS");
+
+    const byPhone = await send({ phone: ten, email: "not-registered@example.com" });
+    assert.equal(byPhone.body.error.code, "PHONE_EXISTS");
+    assert.equal(sent.length, 0);
+
+    // Registered after the code was sent: account creation still refuses.
+    const code = issueSignupOtp(ten, "127.0.0.1", "not-registered@example.com");
+    const created = await send(
+      {
+        businessName: "Repeat Studio",
+        ownerName: "Repeat Owner",
+        email: "not-registered@example.com",
+        phone: ten,
+        password: "Repeat@Test1",
+        otp: code,
+      },
+      postPublicSignup
+    );
+    assert.equal(created.status, 409);
+    assert.equal(created.body.error.code, "PHONE_EXISTS");
   });
 
   it("reports a failed send", async () => {
