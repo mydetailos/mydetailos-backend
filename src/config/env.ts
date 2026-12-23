@@ -92,6 +92,11 @@ const schema = z.object({
   OTP_DELIVERY_CHANNEL: z.enum(["whatsapp", "sms", "auto"]).default("auto"),
   /** Set false to disable SMS OTP delivery while India DLT registration/approval is pending. Defaults to true. */
   OTP_SMS_ENABLED: z.coerce.boolean().default(true),
+  /**
+   * Where the public signup code is sent. Temporarily `email` while there is no WhatsApp sender;
+   * set `phone` to go back to WhatsApp/SMS.
+   */
+  SIGNUP_OTP_CHANNEL: z.enum(["email", "phone"]).default("email"),
   /** Default +91; set +1 etc. if your users are not in India */
   TWILIO_TO_NUMBER_PREFIX: z.string().optional(),
   /**
@@ -210,6 +215,7 @@ export const env = schema.parse({
   ),
   OTP_DELIVERY_CHANNEL: (trimOpt(process.env.OTP_DELIVERY_CHANNEL) as "whatsapp" | "sms" | "auto") ?? "auto",
   OTP_SMS_ENABLED: process.env.OTP_SMS_ENABLED === undefined ? true : process.env.OTP_SMS_ENABLED !== "false",
+  SIGNUP_OTP_CHANNEL: trimOpt(process.env.SIGNUP_OTP_CHANNEL),
   TWILIO_TO_NUMBER_PREFIX: trimOpt(process.env.TWILIO_TO_NUMBER_PREFIX),
   RESEND_API_KEY: trimOpt(process.env.RESEND_API_KEY),
   RESEND_WEBHOOK_SECRET: trimOpt(process.env.RESEND_WEBHOOK_SECRET),

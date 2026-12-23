@@ -32,6 +32,8 @@ import {
   toE164,
 } from "../services/twilio-sms.service.js";
 import { sendContactEnquiryEmail } from "../services/contact-email.service.js";
+import { isResendConfigured } from "../services/resend-send.js";
+import { sendSignupOtpEmail } from "../services/signup-otp-email.service.js";
 
 type LimiterState = { count: number; resetAt: number };
 
@@ -193,6 +195,56 @@ export async function postPublicSignupSendOtp(req: Request, res: Response, next:
           code: rateCheck.reason,
           retryAfterSeconds: rateCheck.retryAfterSeconds,
         },
+      });
+      return;
+    }
+
+    // Email delivery (SIGNUP_OTP_CHANNEL=phone restores the WhatsApp/SMS path below)
+    if (env.SIGNUP_OTP_CHANNEL === "email") {
+      const email = body.email?.trim().toLowerCase();
+      if (!email) {
+        res.status(400).json({
+          data: null,
+          error: { message: "Email address is required.", code: "EMAIL_REQUIRED" },
+        });
+        return;
+      }
+      if (!isResendConfigured()) {
+        if (isProduction) {
+          res.status(503).json({
+            data: null,
+            error: { message: "Email is not configured on this server.", code: "EMAIL_NOT_CONFIGURED" },
+          });
+          return;
+        }
+        issueSignupOtp(body.phone, clientIp, email);
+        res.json({
+          data: {
+            ok: true as const,
+            delivery: "log_only" as const,
+            hint: "Email not configured — use the dev bypass code.",
+          },
+          error: null,
+        });
+        return;
+      }
+      const emailCode = issueSignupOtp(body.phone, clientIp, email);
+      const sent = await sendSignupOtpEmail(email, emailCode);
+      if (!sent.ok) {
+        clearSignupOtpForPhone(body.phone);
+        console.error("[public/signup/otp] Email send failed:", sent.detail);
+        res.status(503).json({
+          data: null,
+          error: {
+            message: "Failed to send the verification code by email. Please try again in a few moments.",
+            code: "EMAIL_DELIVERY_FAILED",
+          },
+        });
+        return;
+      }
+      res.json({
+        data: { ok: true as const, delivery: "email" as const, hint: "OTP sent to your email address." },
+        error: null,
       });
       return;
     }
@@ -374,7 +426,7 @@ export async function postPublicSignup(req: Request, res: Response, next: NextFu
     if (demoValid) {
       clearSignupOtpForPhone(phoneTen);
     } else {
-      const verifyResult = verifyAndConsumeSignupOtp(phoneTen, enteredOtp);
+      const verifyResult = verifyAndConsumeSignupOtp(phoneTen, enteredOtp, body.email);
       if (verifyResult.status === "MAX_ATTEMPTS_EXCEEDED") {
         res.status(401).json({
           data: null,

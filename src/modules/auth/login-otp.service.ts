@@ -33,6 +33,8 @@ export type OtpEntry = {
   expiresAt: number;
   lastIssuedAt: number;
   failedAttempts: number;
+  /** Set when the code was emailed, so it only works for that address. */
+  email?: string;
 };
 
 const otpByPhone = new Map<string, OtpEntry>();
@@ -171,7 +173,7 @@ export function issueLoginOtp(phoneTen: string, ip?: string): string {
 }
 
 /** Issues a 6-digit numeric signup OTP and records rate limit counters. */
-export function issueSignupOtp(phoneTen: string, ip?: string): string {
+export function issueSignupOtp(phoneTen: string, ip?: string, email?: string): string {
   const now = Date.now();
   const code = String(Math.floor(100000 + Math.random() * 900000));
   signupOtpByPhone.set(phoneTen, {
@@ -179,6 +181,7 @@ export function issueSignupOtp(phoneTen: string, ip?: string): string {
     expiresAt: now + OTP_TTL_MS,
     lastIssuedAt: now,
     failedAttempts: 0,
+    ...(email ? { email: email.trim().toLowerCase() } : {}),
   });
 
   recordSendLimits(phoneTen, ip);
@@ -229,10 +232,14 @@ export function verifyAndConsumeLoginOtp(phoneTen: string, entered: string): Ver
 }
 
 /** Verifies an entered signup OTP with failed attempt tracking. */
-export function verifyAndConsumeSignupOtp(phoneTen: string, entered: string): VerifyOtpResult {
+export function verifyAndConsumeSignupOtp(
+  phoneTen: string,
+  entered: string,
+  email?: string
+): VerifyOtpResult {
   const now = Date.now();
   const entry = signupOtpByPhone.get(phoneTen);
-  if (!entry) {
+  if (!entry || (entry.email && entry.email !== email?.trim().toLowerCase())) {
     return { status: "NOT_FOUND" };
   }
   if (entry.expiresAt < now) {
