@@ -17,6 +17,8 @@ import { signAuthToken } from "../auth/auth.service.js";
 import { asLimitsJson } from "./organization-subscription.service.js";
 import { addMonths } from "../../lib/subscription-lock.js";
 import { ensureNonReservedSlug } from "../../lib/reserved-slugs.js";
+import { buildSignupAppSettings } from "../../lib/signup-app-settings.js";
+import { singletonStorageEntityId } from "../../constants/json-collections.js";
 import { ensureOrgShareReferralCode } from "./org-share-referral.service.js";
 import { notifyOwnerTrialStarted, type OwnerTrialNotifyResult } from "./owner-trial-notify.service.js";
 
@@ -228,6 +230,15 @@ export async function provisionOrganization(
         contactUsUrl: settings.defaultContactUsUrl,
         contactPhone: settings.defaultContactPhone,
         upgradeUrl: settings.defaultUpgradeUrl,
+      },
+    });
+
+    await tx.appJsonRow.create({
+      data: {
+        collection: "appSettings",
+        entityId: singletonStorageEntityId(orgId),
+        organizationId: orgId,
+        payload: buildSignupAppSettings({ businessName, ownerName, email, phone }),
       },
     });
 

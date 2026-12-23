@@ -52,7 +52,16 @@ async function loadBranding(organizationId?: string): Promise<BrandingPayload> {
           },
           select: { payload: true },
         });
-    return extractBranding(row?.payload ?? null);
+    const branding = extractBranding(row?.payload ?? null);
+    // Workshops with no saved settings still show their own signup name.
+    if (organizationId && branding.businessName === undefined) {
+      const organization = await prisma.organization.findUnique({
+        where: { id: organizationId },
+        select: { name: true },
+      });
+      if (organization?.name) branding.businessName = organization.name;
+    }
+    return branding;
   });
 }
 

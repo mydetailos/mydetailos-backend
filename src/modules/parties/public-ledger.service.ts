@@ -1,6 +1,6 @@
 import { prisma } from "../../lib/prisma.js";
 import { AppError } from "../../lib/app-error.js";
-import { SINGLETON_ENTITY_ID } from "../../constants/json-collections.js";
+import { loadOrgBusinessSettings } from "../../lib/org-business-settings.js";
 import { formatPeriodRangeLabel } from "../../lib/report-period.js";
 import {
   buildPublicCustomerStatement,
@@ -19,16 +19,8 @@ function str(raw: Record<string, unknown>, key: string): string {
   return typeof v === "string" ? v.trim() : "";
 }
 
-async function loadPublicBusinessProfile() {
-  const row = await prisma.appJsonRow.findUnique({
-    where: {
-      collection_entityId: { collection: "appSettings", entityId: SINGLETON_ENTITY_ID },
-    },
-  });
-  const raw =
-    row?.payload && typeof row.payload === "object"
-      ? (row.payload as Record<string, unknown>)
-      : {};
+async function loadPublicBusinessProfile(organizationId: string) {
+  const raw = await loadOrgBusinessSettings(organizationId);
 
   return {
     businessName: str(raw, "businessName") || "My Detail OS",
@@ -85,7 +77,7 @@ export async function getPublicCustomerLedger(customerId: string, period = "last
   const { invoices, expenses } = await loadFinanceDocuments(customer.organizationId);
   const statement = buildPublicCustomerStatement(party, invoices, period);
   const summary = buildPartySummary(party, invoices, expenses, period);
-  const business = await loadPublicBusinessProfile();
+  const business = await loadPublicBusinessProfile(customer.organizationId);
 
   const customerInvoices = invoices.filter((i) => i.customerId === customer.id);
   const outstanding = Math.round(

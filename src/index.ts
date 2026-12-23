@@ -39,7 +39,7 @@ import { getPublicInvoiceView } from "./modules/invoices/public-invoice.service.
 import { getPublicBranding } from "./services/public-branding.service.js";
 import { getPublicCustomerLedger } from "./modules/parties/public-ledger.service.js";
 import { verifyJobCardSecureToken } from "./lib/secure-token.js";
-import { getCollectionItem } from "./modules/collections/app-json-store.js";
+import { loadOrgBusinessSettings } from "./lib/org-business-settings.js";
 import { AppError } from "./lib/app-error.js";
 import { perfMiddleware } from "./middleware/perf.js";
 import { isRazorpayEnabled } from "./lib/razorpay.js";
@@ -203,8 +203,12 @@ app.get("/api/public/job-cards/:secureToken/photos", async (req, res, next) => {
       throw AppError.forbidden("Invalid or expired photos link");
     }
 
-    const jobCardRaw = (await getCollectionItem("jobCards", jobCardId)) as Record<string, any> | null;
-    if (!jobCardRaw) {
+    const jobCardRow = await prisma.appJsonRow.findUnique({
+      where: { collection_entityId: { collection: "jobCards", entityId: jobCardId } },
+      select: { organizationId: true, payload: true },
+    });
+    const jobCardRaw = jobCardRow?.payload as Record<string, any> | null | undefined;
+    if (!jobCardRow || !jobCardRaw) {
       throw AppError.notFound("Job Card not found");
     }
 
@@ -219,17 +223,10 @@ app.get("/api/public/job-cards/:secureToken/photos", async (req, res, next) => {
       inspectionPhotos: jobCardRaw.inspectionPhotos ?? [],
     };
 
-    const settingsRow = await prisma.appJsonRow.findUnique({
-      where: { collection_entityId: { collection: "appSettings", entityId: "default" } },
-    });
-    const settingsPayload =
-      settingsRow?.payload && typeof settingsRow.payload === "object"
-        ? (settingsRow.payload as Record<string, any>)
-        : null;
-
+    const settings = await loadOrgBusinessSettings(jobCardRow.organizationId);
     const businessSettings = {
-      businessName: settingsPayload?.businessName ?? "My Detail OS",
-      logoUrl: settingsPayload?.logoUrl ?? null,
+      businessName: settings.businessName || "My Detail OS",
+      logoUrl: settings.businessLogo || settings.logoUrl || null,
     };
 
     res.json({

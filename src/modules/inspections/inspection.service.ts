@@ -11,6 +11,7 @@ import {
 } from "../../services/object-storage.service.js";
 import { assertInspectionComplete, inspectionConditionSchema, normalizeInspectionConditions, snapshotInspectionPayload, validateInspectionPayload } from "./inspection-validation.js";
 import { renderInspectionPdf } from "./inspection-pdf.service.js";
+import { loadOrgBusinessSettings } from "../../lib/org-business-settings.js";
 
 type InspectionRecord = Prisma.InspectionReportGetPayload<{ include: { versions: true } }>;
 
@@ -517,7 +518,7 @@ export async function finalizeInspection(
         validateInspectionPayload(data);
         assertInspectionComplete(data);
         await assertRelatedRecords(scope, current.branchId, data);
-        const [customer, vehicle, branch, settings] = await Promise.all([
+        const [customer, vehicle, branch, appSettings] = await Promise.all([
           tx.customer.findFirst({
             where: { id: String(data.customerId), organizationId: scope.organizationId },
           }),
@@ -531,18 +532,11 @@ export async function finalizeInspection(
           tx.branch.findFirst({
             where: { id: current.branchId, organizationId: scope.organizationId },
           }),
-          tx.appJsonRow.findUnique({
-            where: { collection_entityId: { collection: "appSettings", entityId: "default" } },
-            select: { payload: true },
-          }),
+          loadOrgBusinessSettings(scope.organizationId, tx),
         ]);
         if (!customer || !vehicle || !branch) {
           throw AppError.validation("Customer, vehicle, or branch is no longer available.");
         }
-        const appSettings =
-          settings?.payload && typeof settings.payload === "object"
-            ? (settings.payload as Record<string, unknown>)
-            : {};
         const organizationBranding = Object.fromEntries(
           [
             "businessName",
