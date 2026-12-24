@@ -6,6 +6,7 @@ import {
   setCustomerPassword,
   findCustomerByPhoneAndOrg,
   findActiveCustomersByPhone,
+  findActiveCustomersByEmail,
   markCustomerLoggedIn,
 } from "./customer-auth.service.js";
 import { getCustomerById } from "./customer.service.js";
@@ -26,6 +27,8 @@ import {
   sendLoginOtpSms,
   toE164,
 } from "../../services/twilio-sms.service.js";
+import { sendLoginOtpEmail } from "../../services/signup-otp-email.service.js";
+import { isResendConfigured } from "../../services/resend-send.js";
 
 function getClientIp(req: Request): string {
   const fwd = req.headers["x-forwarded-for"];
@@ -36,8 +39,12 @@ function getClientIp(req: Request): string {
   return req.ip || "unknown";
 }
 
+const NO_EMAIL_ACCOUNT =
+  "No account found for this email. If your workshop didn't save an email, log in with your password or contact the workshop.";
+
 const customerOtpSendSchema = z.object({
-  phone: z.string().regex(/^\d{10}$/, "Must be a 10-digit mobile number"),
+  phone: z.string().regex(/^\d{10}$/, "Must be a 10-digit mobile number").optional(),
+  email: z.string().email().optional(),
   organizationSlug: z.string().min(1).optional(),
   organizationId: z.string().min(1).optional(),
   channel: z.enum(["whatsapp", "sms"]).optional(),
@@ -45,7 +52,8 @@ const customerOtpSendSchema = z.object({
 
 const loginSchema = z
   .object({
-    phone: z.string().min(1),
+    phone: z.string().min(1).optional(),
+    email: z.string().email().optional(),
     password: z.string().optional(),
     otp: z.string().optional(),
     /** Preferred: resolve tenant from public slug (URL). */
@@ -56,6 +64,10 @@ const loginSchema = z
   .refine((v) => Boolean(v.password?.trim() || v.otp?.trim()), {
     message: "Password or OTP is required",
     path: ["password"],
+  })
+  .refine((v) => Boolean(v.phone?.trim() || v.email?.trim()), {
+    message: "Email or mobile number is required",
+    path: ["email"],
   });
 
 const setPasswordSchema = z.object({
@@ -69,6 +81,92 @@ export async function postCustomerSendOtp(req: Request, res: Response, next: Nex
   try {
     const body = customerOtpSendSchema.parse(req.body);
     const clientIp = getClientIp(req);
+
+    if (env.LOGIN_OTP_CHANNEL === "email") {
+      const email = body.email?.trim().toLowerCase();
+      if (!email) {
+        res.status(400).json({
+          data: null,
+          error: { message: "Enter the email address on your account.", code: "EMAIL_REQUIRED" },
+        });
+        return;
+      }
+      let matches = await findActiveCustomersByEmail(email);
+      if (body.organizationSlug?.trim()) {
+        const org = await getOrganizationBySlug(body.organizationSlug.trim());
+        if (!org.isActive) {
+          res.status(403).json({ data: null, error: { message: "This organization is inactive." } });
+          return;
+        }
+        matches = matches.filter((m) => m.organizationId === org.id);
+      } else if (body.organizationId?.trim()) {
+        matches = matches.filter((m) => m.organizationId === body.organizationId);
+      }
+      if (matches.length === 0) {
+        res.status(404).json({ data: null, error: { message: NO_EMAIL_ACCOUNT } });
+        return;
+      }
+      if (matches.length > 1) {
+        res.status(200).json({
+          data: {
+            multipleWorkshops: true,
+            workshops: matches.map((m) => ({ id: m.organizationId, name: m.orgName, slug: m.orgSlug })),
+          },
+          error: null,
+        });
+        return;
+      }
+      const customer = matches[0]!;
+      const phoneTen = customer.phone.replace(/\D/g, "").slice(-10);
+      // Sends are recorded against the customer phone, so the cooldown has to use the same key.
+      const rateCheck = checkOtpSendRateLimits(phoneTen, clientIp, "email");
+      if (!rateCheck.allowed) {
+        res.status(429).json({
+          data: null,
+          error: { message: rateCheck.message, code: rateCheck.reason, retryAfterSeconds: rateCheck.retryAfterSeconds },
+        });
+        return;
+      }
+      if (!isResendConfigured()) {
+        res.status(503).json({
+          data: null,
+          error: { message: "Email delivery is not configured on this server.", code: "EMAIL_NOT_CONFIGURED" },
+        });
+        return;
+      }
+      const code = issueCustomerOtp(phoneTen, customer.organizationId, clientIp, email);
+      try {
+        await sendLoginOtpEmail(email, code);
+      } catch (err) {
+        clearCustomerOtpForPhone(phoneTen, customer.organizationId);
+        if (!isProduction) console.error("[customer/otp] email send failed:", err);
+        res.status(503).json({
+          data: null,
+          error: { message: "Could not send the verification code by email. Please try again.", code: "EMAIL_DELIVERY_FAILED" },
+        });
+        return;
+      }
+      res.json({
+        data: {
+          ok: true as const,
+          delivery: "email" as const,
+          organizationId: customer.organizationId,
+          organizationSlug: customer.orgSlug || "",
+          organizationName: customer.orgName,
+          hint: "OTP sent to your email address.",
+        },
+        error: null,
+      });
+      return;
+    }
+
+    if (!body.phone) {
+      res.status(400).json({
+        data: null,
+        error: { message: "A 10-digit mobile number is required.", code: "PHONE_REQUIRED" },
+      });
+      return;
+    }
 
     let organizationId = body.organizationId?.trim() || "";
     let organizationSlug = body.organizationSlug?.trim() || "";
@@ -293,6 +391,68 @@ export async function postCustomerLogin(req: Request, res: Response, next: NextF
     let organizationId = body.organizationId?.trim() || "";
     let organizationSlug = body.organizationSlug?.trim() || "";
     let organizationName = "";
+
+    if (body.otp?.trim() && env.LOGIN_OTP_CHANNEL === "email") {
+      const email = body.email?.trim().toLowerCase();
+      const entered = body.otp.replace(/\D/g, "");
+      if (!email || entered.length < 4) {
+        res.status(401).json({ data: null, error: { message: "Invalid or expired OTP" } });
+        return;
+      }
+      let matches = await findActiveCustomersByEmail(email);
+      if (body.organizationSlug?.trim()) {
+        const org = await getOrganizationBySlug(body.organizationSlug.trim());
+        if (!org.isActive) {
+          res.status(403).json({ data: null, error: { message: "This organization is inactive." } });
+          return;
+        }
+        matches = matches.filter((m) => m.organizationId === org.id);
+        organizationId = org.id;
+        organizationSlug = org.slug || "";
+        organizationName = org.name;
+      } else if (organizationId) {
+        matches = matches.filter((m) => m.organizationId === organizationId);
+      }
+      if (matches.length !== 1) {
+        res.status(401).json({ data: null, error: { message: "Invalid or expired OTP" } });
+        return;
+      }
+      const match = matches[0]!;
+      organizationId = match.organizationId;
+      organizationSlug = match.orgSlug || organizationSlug;
+      organizationName = match.orgName || organizationName;
+      const phoneTen = match.phone.replace(/\D/g, "").slice(-10);
+      if (!isDemoLoginOtp(entered)) {
+        const verifyResult = verifyAndConsumeCustomerOtp(phoneTen, organizationId, entered, email);
+        if (verifyResult.status !== "VALID") {
+          const message =
+            verifyResult.status === "MAX_ATTEMPTS_EXCEEDED"
+              ? "Too many incorrect attempts. This OTP has been invalidated. Please request a new code."
+              : verifyResult.status === "EXPIRED"
+                ? "OTP has expired. Please request a new code."
+                : verifyResult.status === "INCORRECT"
+                  ? `Invalid OTP. ${verifyResult.remainingAttempts} attempt(s) remaining.`
+                  : "Invalid or expired OTP";
+          res.status(401).json({ data: null, error: { message, code: verifyResult.status } });
+          return;
+        }
+      } else {
+        clearCustomerOtpForPhone(phoneTen, organizationId);
+      }
+      markCustomerLoggedIn(match.id);
+      const accessToken = signCustomerAuthToken(match);
+      const user = await getCustomerById(match.id, match.organizationId);
+      res.json({ data: { accessToken, user, organizationId, organizationSlug, organizationName }, error: null });
+      return;
+    }
+
+    if (!body.phone) {
+      res.status(400).json({
+        data: null,
+        error: { message: "A mobile number is required.", code: "PHONE_REQUIRED" },
+      });
+      return;
+    }
 
     if (body.organizationSlug?.trim()) {
       const org = await getOrganizationBySlug(body.organizationSlug.trim());

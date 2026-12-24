@@ -86,6 +86,29 @@ export interface CustomerWithOrgRow extends CustomerAuthRow {
  * Finds all active customer records matching a 10-digit phone number across active organizations.
  * Used for slugless customer portal login when a customer enters their phone number directly.
  */
+/** A real address a customer can receive mail at. Placeholders are not usable. */
+export function isUsableCustomerEmail(email: string | null | undefined): boolean {
+  const value = (email ?? "").trim().toLowerCase();
+  if (!value.includes("@")) return false;
+  return !value.endsWith("@customers.placeholder");
+}
+
+export async function findActiveCustomersByEmail(email: string): Promise<CustomerWithOrgRow[]> {
+  const normalized = email.trim().toLowerCase();
+  if (!isUsableCustomerEmail(normalized)) return [];
+  const rows = await prisma.$queryRaw<CustomerWithOrgRow[]>`
+    SELECT c.id, c."organizationId", c.name, c.phone, c.email, c."passwordHash", c."isInactive",
+           o.name as "orgName", o.slug as "orgSlug"
+    FROM "Customer" c
+    JOIN "Organization" o ON c."organizationId" = o.id
+    WHERE c."isInactive" = false
+      AND o."isActive" = true
+      AND LOWER(TRIM(c.email)) = ${normalized}
+      AND LOWER(c.email) NOT LIKE '%@customers.placeholder'
+  `;
+  return rows;
+}
+
 export async function findActiveCustomersByPhone(
   phone: string
 ): Promise<CustomerWithOrgRow[]> {

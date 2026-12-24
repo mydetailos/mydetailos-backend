@@ -9,6 +9,7 @@ import {
   checkOtpSendRateLimits,
   clearOtpForPhone,
   consumeLoginOtpIfValid,
+  findActiveUserByEmail,
   findActiveUserByTenDigitPhone,
   issueLoginOtp,
   isDemoLoginOtp,
@@ -27,6 +28,8 @@ import {
   isPasswordResetEmailConfigured,
   sendPasswordResetEmail,
 } from "./password-reset-email.service.js";
+import { sendLoginOtpEmail } from "../../services/signup-otp-email.service.js";
+import { isResendConfigured } from "../../services/resend-send.js";
 import {
   consumePasswordResetToken,
   createPasswordResetPlainToken,
@@ -84,12 +87,14 @@ const createWorkspaceBranchSchema = z.object({
 });
 
 const otpSendSchema = z.object({
-  phone: z.string().regex(/^\d{10}$/, "Must be a 10-digit mobile number"),
+  phone: z.string().regex(/^\d{10}$/, "Must be a 10-digit mobile number").optional(),
+  email: z.string().email().optional(),
   channel: z.enum(["whatsapp", "sms"]).optional(),
 });
 
 const otpVerifySchema = z.object({
-  phone: z.string().regex(/^\d{10}$/),
+  phone: z.string().regex(/^\d{10}$/).optional(),
+  email: z.string().email().optional(),
   code: z.string().min(4).max(16),
 });
 
@@ -249,6 +254,71 @@ export async function sendLoginOtp(req: Request, res: Response, next: NextFuncti
   try {
     const body = otpSendSchema.parse(req.body);
     const clientIp = getClientIp(req);
+
+    if (env.LOGIN_OTP_CHANNEL === "email") {
+      const email = body.email?.trim().toLowerCase();
+      if (!email) {
+        res.status(400).json({
+          data: null,
+          error: { message: "Enter the email address on your account.", code: "EMAIL_REQUIRED" },
+        });
+        return;
+      }
+      const user = await findActiveUserByEmail(email);
+      if (!user) {
+        res.status(404).json({
+          data: null,
+          error: { message: "No account found for this email address." },
+        });
+        return;
+      }
+      const phoneTen = user.phone.replace(/\D/g, "").slice(-10);
+      // Sends are recorded against the account phone, so the cooldown has to use the same key.
+      const rateCheck = checkOtpSendRateLimits(phoneTen, clientIp, "email");
+      if (!rateCheck.allowed) {
+        res.status(429).json({
+          data: null,
+          error: {
+            message: rateCheck.message,
+            code: rateCheck.reason,
+            retryAfterSeconds: rateCheck.retryAfterSeconds,
+          },
+        });
+        return;
+      }
+      if (!isResendConfigured()) {
+        res.status(503).json({
+          data: null,
+          error: { message: "Email delivery is not configured on this server.", code: "EMAIL_NOT_CONFIGURED" },
+        });
+        return;
+      }
+      const code = issueLoginOtp(phoneTen, clientIp, email);
+      try {
+        await sendLoginOtpEmail(email, code);
+      } catch (err) {
+        clearOtpForPhone(phoneTen);
+        if (!isProduction) console.error("[auth/otp] email send failed:", err);
+        res.status(503).json({
+          data: null,
+          error: { message: "Could not send the verification code by email. Please try again.", code: "EMAIL_DELIVERY_FAILED" },
+        });
+        return;
+      }
+      res.json({
+        data: { ok: true as const, delivery: "email" as const, hint: "OTP sent to your email address." },
+        error: null,
+      });
+      return;
+    }
+
+    if (!body.phone) {
+      res.status(400).json({
+        data: null,
+        error: { message: "A 10-digit mobile number is required.", code: "PHONE_REQUIRED" },
+      });
+      return;
+    }
 
     // 1. Rate limiting & resend cooldown check
     const rateCheck = checkOtpSendRateLimits(body.phone, clientIp);
@@ -435,7 +505,19 @@ export async function verifyLoginOtp(req: Request, res: Response, next: NextFunc
       res.status(401).json({ data: null, error: { message: "Invalid or expired OTP" } });
       return;
     }
-    const user = await findActiveUserByTenDigitPhone(body.phone);
+    const email = env.LOGIN_OTP_CHANNEL === "email" ? body.email?.trim().toLowerCase() : undefined;
+    if (env.LOGIN_OTP_CHANNEL === "email" && !email) {
+      res.status(400).json({
+        data: null,
+        error: { message: "Enter the email address on your account.", code: "EMAIL_REQUIRED" },
+      });
+      return;
+    }
+    const user = email
+      ? await findActiveUserByEmail(email)
+      : body.phone
+        ? await findActiveUserByTenDigitPhone(body.phone)
+        : null;
     if (!user) {
       res.status(401).json({ data: null, error: { message: "Invalid or expired OTP" } });
       return;
@@ -445,11 +527,12 @@ export async function verifyLoginOtp(req: Request, res: Response, next: NextFunc
     const demoValid = isDemoLoginOtp(entered);
     let otpValid = false;
 
+    const otpKey = user.phone.replace(/\D/g, "").slice(-10);
     if (demoValid) {
       otpValid = true;
-      clearOtpForPhone(body.phone);
+      clearOtpForPhone(otpKey);
     } else {
-      const verifyResult = verifyAndConsumeLoginOtp(body.phone, entered);
+      const verifyResult = verifyAndConsumeLoginOtp(otpKey, entered, email);
       if (verifyResult.status === "VALID") {
         otpValid = true;
       } else if (verifyResult.status === "MAX_ATTEMPTS_EXCEEDED") {

@@ -6,6 +6,21 @@ function digitsOnly(s: string): string {
 }
 
 /** Match seed phones like +91-9876543210 to the last 10 digits entered in the UI. */
+/** Match the email stored on an active staff account. */
+export async function findActiveUserByEmail(email: string): Promise<User | null> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized.includes("@")) return null;
+  const user = await prisma.user.findUnique({
+    where: { email: normalized },
+    include: { organization: { select: { id: true, isActive: true } } },
+  });
+  if (!user?.isActive) return null;
+  if (user.role !== "PLATFORM_OWNER" && (!user.organization || !user.organization.isActive)) {
+    return null;
+  }
+  return user;
+}
+
 export async function findActiveUserByTenDigitPhone(ten: string): Promise<User | null> {
   if (ten.length !== 10) return null;
   const users = await prisma.user.findMany({
@@ -67,7 +82,11 @@ export type RateLimitCheckResult =
     };
 
 /** Checks resend cooldown and rate limits before issuing an OTP. */
-export function checkOtpSendRateLimits(phoneTen: string, ip?: string): RateLimitCheckResult {
+export function checkOtpSendRateLimits(
+  phoneTen: string,
+  ip?: string,
+  subject: "phone number" | "email" = "phone number"
+): RateLimitCheckResult {
   const now = Date.now();
 
   // 1. Cooldown check (per phone number across login, signup, and customer portal)
@@ -110,7 +129,7 @@ export function checkOtpSendRateLimits(phoneTen: string, ip?: string): RateLimit
         allowed: false,
         reason: "RATE_LIMITED",
         retryAfterSeconds: waitSec,
-        message: `Too many OTP requests for this phone number. Please try again in ${Math.ceil(waitSec / 60)} minute(s).`,
+        message: `Too many OTP requests for this ${subject}. Please try again in ${Math.ceil(waitSec / 60)} minute(s).`,
       };
     }
   }
@@ -158,7 +177,7 @@ function recordSendLimits(phoneTen: string, ip?: string) {
 }
 
 /** Issues a 6-digit numeric login OTP and records rate limit counters. */
-export function issueLoginOtp(phoneTen: string, ip?: string): string {
+export function issueLoginOtp(phoneTen: string, ip?: string, email?: string): string {
   const now = Date.now();
   const code = String(Math.floor(100000 + Math.random() * 900000));
   otpByPhone.set(phoneTen, {
@@ -166,6 +185,7 @@ export function issueLoginOtp(phoneTen: string, ip?: string): string {
     expiresAt: now + OTP_TTL_MS,
     lastIssuedAt: now,
     failedAttempts: 0,
+    ...(email ? { email: email.trim().toLowerCase() } : {}),
   });
 
   recordSendLimits(phoneTen, ip);
@@ -206,10 +226,14 @@ export type VerifyOtpResult =
   | { status: "INCORRECT"; remainingAttempts: number };
 
 /** Verifies an entered login OTP with failed attempt tracking. */
-export function verifyAndConsumeLoginOtp(phoneTen: string, entered: string): VerifyOtpResult {
+export function verifyAndConsumeLoginOtp(
+  phoneTen: string,
+  entered: string,
+  email?: string
+): VerifyOtpResult {
   const now = Date.now();
   const entry = otpByPhone.get(phoneTen);
-  if (!entry) {
+  if (!entry || (entry.email && entry.email !== email?.trim().toLowerCase())) {
     return { status: "NOT_FOUND" };
   }
   if (entry.expiresAt < now) {
@@ -286,7 +310,12 @@ export function isDemoLoginOtp(entered: string): boolean {
 }
 
 /** Issues a 6-digit numeric customer portal login OTP and records rate limit counters. */
-export function issueCustomerOtp(phoneTen: string, organizationId: string, ip?: string): string {
+export function issueCustomerOtp(
+  phoneTen: string,
+  organizationId: string,
+  ip?: string,
+  email?: string
+): string {
   const now = Date.now();
   const code = String(Math.floor(100000 + Math.random() * 900000));
   const key = customerOtpKey(phoneTen, organizationId);
@@ -295,6 +324,7 @@ export function issueCustomerOtp(phoneTen: string, organizationId: string, ip?: 
     expiresAt: now + OTP_TTL_MS,
     lastIssuedAt: now,
     failedAttempts: 0,
+    ...(email ? { email: email.trim().toLowerCase() } : {}),
   });
 
   recordSendLimits(phoneTen, ip);
@@ -310,12 +340,13 @@ export function clearCustomerOtpForPhone(phoneTen: string, organizationId: strin
 export function verifyAndConsumeCustomerOtp(
   phoneTen: string,
   organizationId: string,
-  entered: string
+  entered: string,
+  email?: string
 ): VerifyOtpResult {
   const now = Date.now();
   const key = customerOtpKey(phoneTen, organizationId);
   const entry = customerOtpByKey.get(key);
-  if (!entry) {
+  if (!entry || (entry.email && entry.email !== email?.trim().toLowerCase())) {
     return { status: "NOT_FOUND" };
   }
   if (entry.expiresAt < now) {
