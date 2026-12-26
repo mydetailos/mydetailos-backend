@@ -59,8 +59,8 @@ const vehicleConditionRegions: Array<{ location: string; points: [number, number
   { location: "LEFT_FENDER", points: [[214, 100], [246, 98], [248, 148], [238, 168], [214, 160], [208, 128]] },
   { location: "RIGHT_FENDER", points: [[386, 100], [354, 98], [352, 148], [362, 168], [386, 160], [392, 128]] },
   { location: "WINDSHIELD", points: [[246, 142], [300, 132], [354, 142], [360, 176], [240, 176]] },
-  { location: "DRIVER_GATE", points: [[208, 168], [240, 168], [244, 236], [220, 242], [206, 228]] },
-  { location: "PASSENGER_GATE", points: [[392, 168], [360, 168], [356, 236], [380, 242], [394, 228]] },
+  { location: "PASSENGER_GATE", points: [[208, 168], [240, 168], [244, 236], [220, 242], [206, 228]] },
+  { location: "DRIVER_GATE", points: [[392, 168], [360, 168], [356, 236], [380, 242], [394, 228]] },
   { location: "SUNROOF", points: [[256, 184], [344, 184], [342, 246], [258, 246]] },
   { location: "LEFT_REAR_PASSENGER_GATE", points: [[206, 236], [244, 236], [242, 292], [222, 300], [205, 278]] },
   { location: "RIGHT_REAR_PASSENGER_GATE", points: [[394, 236], [356, 236], [358, 292], [378, 300], [395, 278]] },
@@ -70,6 +70,14 @@ const vehicleConditionRegions: Array<{ location: string; points: [number, number
   { location: "TRUNK", points: [[246, 298], [354, 298], [348, 336], [252, 336]] },
   { location: "REAR_BUMPER", points: [[248, 338], [352, 338], [372, 328], [356, 352], [300, 361], [244, 352], [228, 328]] },
 ];
+
+/** Indian cars are right-hand drive; older pins may carry a swapped front-door label, so use the pin's side. */
+function conditionAreaLabel(condition: { location?: unknown; area?: unknown; x?: unknown }): string {
+  if (condition.location === "DRIVER_GATE" || condition.location === "PASSENGER_GATE") {
+    return Number(condition.x) >= 50 ? "Driver Gate" : "Passenger Gate";
+  }
+  return text(condition.area, "Vehicle Body");
+}
 
 function buildVehicleConditionBlueprintMarkup(): string {
   const panels = vehicleConditionRegions.map((region) => {
@@ -133,7 +141,7 @@ function buildVehicleConditionSvg(report: Record<string, unknown>): { markup: st
     const typeKey = String(condition.type ?? "OTHER").toUpperCase();
     const colors = vehicleConditionColors[typeKey] ?? vehicleConditionColors.OTHER;
     const label = vehicleConditionLabels[typeKey] ?? "Other";
-    const area = escapeSvg(text(condition.area, "Vehicle Body"));
+    const area = escapeSvg(conditionAreaLabel(condition));
     const notes = text(condition.notes);
     const chipWidth = chipWidths[label] ?? 65;
     const rowHeight = notes ? 86 : 70;
