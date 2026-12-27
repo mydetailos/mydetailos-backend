@@ -115,7 +115,7 @@ const signupSchema = z
 const signupOtpSendSchema = z.object({
   phone: z.string().regex(/^\d{10}$/, "Must be a 10-digit mobile number"),
   email: z.string().email().optional(),
-  channel: z.enum(["whatsapp", "sms"]).optional(),
+  channel: z.enum(["whatsapp", "sms", "email"]).optional(),
 });
 
 const contactSchema = z.object({
@@ -200,8 +200,8 @@ export async function postPublicSignupSendOtp(req: Request, res: Response, next:
       return;
     }
 
-    // Email delivery (SIGNUP_OTP_CHANNEL=phone restores the WhatsApp/SMS path below)
-    if (env.SIGNUP_OTP_CHANNEL === "email") {
+    // Email delivery when asked for; otherwise WhatsApp/SMS below
+    if (body.channel === "email") {
       const email = body.email?.trim().toLowerCase();
       if (!email) {
         res.status(400).json({

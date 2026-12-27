@@ -1,16 +1,19 @@
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 
-// Set before env is parsed. The Resend call is stubbed, so nothing is sent.
+// Set before env is parsed. The Resend call is stubbed, and Twilio is left unconfigured,
+// so nothing is sent.
 process.env.NODE_ENV = "production";
-process.env.LOGIN_OTP_CHANNEL = "email";
 process.env.RESEND_API_KEY = "re_test_key";
+process.env.TWILIO_ACCOUNT_SID = "";
+process.env.TWILIO_FROM_NUMBER = "";
+process.env.TWILIO_WHATSAPP_FROM = "";
 
 const { sendLoginOtp, verifyLoginOtp } = await import("../src/modules/auth/auth.controller.js");
 const { postCustomerSendOtp, postCustomerLogin } = await import(
   "../src/modules/customers/customer-auth.controller.js"
 );
-const { _resetOtpStateForTesting } = await import(
+const { _resetOtpStateForTesting, issueLoginOtp } = await import(
   "../src/modules/auth/login-otp.service.js"
 );
 const { prisma } = await import("../src/lib/prisma.js");
@@ -42,7 +45,7 @@ async function call(handler: typeof sendLoginOtp, body: Record<string, unknown>)
   return out;
 }
 
-describe("Login OTP by email", () => {
+describe("Login OTP by WhatsApp or email", () => {
   after(async () => {
     globalThis.fetch = realFetch;
     await prisma.$disconnect();
@@ -88,11 +91,59 @@ describe("Login OTP by email", () => {
     assert.equal(sent.length, 1);
   });
 
-  it("asks for an email instead of a mobile number", async () => {
+  it("sends a mobile-number login code by WhatsApp, not email", async (t) => {
+    const user = await prisma.user.findFirst({
+      where: { isActive: true, role: { not: "PLATFORM_OWNER" }, organization: { isActive: true } },
+      select: { email: true, phone: true },
+    });
+    if (!user) return t.skip("no staff user in the local database");
+    const ten = user.phone.replace(/\D/g, "").slice(-10);
     _resetOtpStateForTesting();
-    const out = await call(sendLoginOtp, { phone: "9000000101" });
-    assert.equal(out.status, 400);
-    assert.equal(out.body.error.code, "EMAIL_REQUIRED");
+    sent = [];
+
+    const out = await call(sendLoginOtp, { phone: ten, email: user.email });
+    // WhatsApp is unconfigured here, so the WhatsApp path reports it rather than emailing.
+    assert.equal(out.status, 503);
+    assert.equal(out.body.error.code, "OTP_NOT_CONFIGURED");
+    assert.equal(sent.length, 0);
+
+    const code = issueLoginOtp(ten, "127.0.0.1");
+    const ok = await call(verifyLoginOtp, { phone: ten, code });
+    assert.equal(ok.status, 200);
+    assert.ok(ok.body.data.accessToken);
+  });
+
+  it("does not accept an emailed code through the mobile number", async (t) => {
+    const user = await prisma.user.findFirst({
+      where: { isActive: true, role: { not: "PLATFORM_OWNER" }, organization: { isActive: true } },
+      select: { email: true, phone: true },
+    });
+    if (!user) return t.skip("no staff user in the local database");
+    const ten = user.phone.replace(/\D/g, "").slice(-10);
+    _resetOtpStateForTesting();
+
+    const code = issueLoginOtp(ten, "127.0.0.1", user.email);
+    const byPhone = await call(verifyLoginOtp, { phone: ten, code });
+    assert.equal(byPhone.status, 401);
+  });
+
+  it("emails the code when asked even if a mobile number is also sent", async (t) => {
+    const user = await prisma.user.findFirst({
+      where: { isActive: true, role: { not: "PLATFORM_OWNER" }, organization: { isActive: true } },
+      select: { email: true, phone: true },
+    });
+    if (!user) return t.skip("no staff user in the local database");
+    _resetOtpStateForTesting();
+    sent = [];
+
+    const out = await call(sendLoginOtp, {
+      phone: user.phone.replace(/\D/g, "").slice(-10),
+      email: user.email,
+      channel: "email",
+    });
+    assert.equal(out.status, 200);
+    assert.equal(out.body.data.delivery, "email");
+    assert.equal(sent.length, 1);
   });
 
   it("does not send a staff code to an unknown email", async () => {
@@ -133,6 +184,24 @@ describe("Login OTP by email", () => {
     });
     assert.equal(ok.status, 200);
     assert.ok(ok.body.data.accessToken);
+  });
+
+  it("sends a customer mobile-number code by WhatsApp, not email", async (t) => {
+    const customer = await prisma.customer.findFirst({
+      where: { isInactive: false, organization: { isActive: true } },
+      select: { phone: true, organizationId: true },
+    });
+    if (!customer) return t.skip("no customer in the local database");
+    _resetOtpStateForTesting();
+    sent = [];
+
+    const out = await call(postCustomerSendOtp as never, {
+      phone: customer.phone.replace(/\D/g, "").slice(-10),
+      organizationId: customer.organizationId,
+    });
+    assert.notEqual(out.body?.data?.delivery, "email");
+    assert.notEqual(out.body?.error?.code, "EMAIL_REQUIRED");
+    assert.equal(sent.length, 0);
   });
 
   it("tells a customer with no saved email to use a password", async () => {

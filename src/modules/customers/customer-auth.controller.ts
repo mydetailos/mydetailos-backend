@@ -47,7 +47,7 @@ const customerOtpSendSchema = z.object({
   email: z.string().email().optional(),
   organizationSlug: z.string().min(1).optional(),
   organizationId: z.string().min(1).optional(),
-  channel: z.enum(["whatsapp", "sms"]).optional(),
+  channel: z.enum(["whatsapp", "sms", "email"]).optional(),
 });
 
 const loginSchema = z
@@ -82,7 +82,7 @@ export async function postCustomerSendOtp(req: Request, res: Response, next: Nex
     const body = customerOtpSendSchema.parse(req.body);
     const clientIp = getClientIp(req);
 
-    if (env.LOGIN_OTP_CHANNEL === "email") {
+    if (body.channel === "email" || (!body.phone && body.email)) {
       const email = body.email?.trim().toLowerCase();
       if (!email) {
         res.status(400).json({
@@ -392,7 +392,7 @@ export async function postCustomerLogin(req: Request, res: Response, next: NextF
     let organizationSlug = body.organizationSlug?.trim() || "";
     let organizationName = "";
 
-    if (body.otp?.trim() && env.LOGIN_OTP_CHANNEL === "email") {
+    if (body.otp?.trim() && !body.phone?.trim() && body.email?.trim()) {
       const email = body.email?.trim().toLowerCase();
       const entered = body.otp.replace(/\D/g, "");
       if (!email || entered.length < 4) {

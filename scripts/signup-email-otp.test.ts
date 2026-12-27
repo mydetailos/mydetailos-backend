@@ -1,10 +1,13 @@
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 
-// Set before env is parsed. The Resend call is stubbed, so nothing is sent.
+// Set before env is parsed. The Resend call is stubbed, and Twilio is left unconfigured,
+// so nothing is sent.
 process.env.NODE_ENV = "production";
-process.env.SIGNUP_OTP_CHANNEL = "email";
 process.env.RESEND_API_KEY = "re_test_key";
+process.env.TWILIO_ACCOUNT_SID = "";
+process.env.TWILIO_FROM_NUMBER = "";
+process.env.TWILIO_WHATSAPP_FROM = "";
 
 const { postPublicSignupSendOtp, postPublicSignup } = await import(
   "../src/controllers/public.controller.js"
@@ -48,17 +51,27 @@ async function send(body: Record<string, unknown>, handler = postPublicSignupSen
   return out;
 }
 
-describe("Signup OTP by email", () => {
+describe("Signup OTP by WhatsApp or email", () => {
   after(async () => {
     globalThis.fetch = realFetch;
     await prisma.$disconnect();
+  });
+
+  it("sends the code by WhatsApp unless email is asked for", async () => {
+    _resetOtpStateForTesting();
+    sent = [];
+    const out = await send({ phone: "9000000104", email: "otp-whatsapp@example.com" });
+    // WhatsApp is unconfigured here, so the WhatsApp path reports it rather than emailing.
+    assert.equal(out.status, 503);
+    assert.equal(out.body.error.code, "OTP_NOT_CONFIGURED");
+    assert.equal(sent.length, 0);
   });
 
   it("emails the code and accepts it only for that address", async () => {
     _resetOtpStateForTesting();
     sent = [];
     resendStatus = 200;
-    const out = await send({ phone: "9000000101", email: "Otp-Test@example.com" });
+    const out = await send({ phone: "9000000101", email: "Otp-Test@example.com", channel: "email" });
     assert.equal(out.body.data.delivery, "email");
     assert.deepEqual(sent[0]!.to, ["otp-test@example.com"]);
     const code = sent[0]!.text.match(/\b\d{6}\b/)![0];
@@ -68,9 +81,9 @@ describe("Signup OTP by email", () => {
     assert.equal(verifyAndConsumeSignupOtp("9000000101", code, "otp-test@example.com").status, "VALID");
   });
 
-  it("requires an email address", async () => {
+  it("requires an email address for an emailed code", async () => {
     _resetOtpStateForTesting();
-    const out = await send({ phone: "9000000102" });
+    const out = await send({ phone: "9000000102", channel: "email" });
     assert.equal(out.status, 400);
     assert.equal(out.body.error.code, "EMAIL_REQUIRED");
   });
@@ -113,7 +126,7 @@ describe("Signup OTP by email", () => {
   it("reports a failed send", async () => {
     _resetOtpStateForTesting();
     resendStatus = 403;
-    const out = await send({ phone: "9000000103", email: "otp-fail@example.com" });
+    const out = await send({ phone: "9000000103", email: "otp-fail@example.com", channel: "email" });
     assert.equal(out.status, 503);
     assert.equal(out.body.error.code, "EMAIL_DELIVERY_FAILED");
   });

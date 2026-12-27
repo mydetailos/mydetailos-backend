@@ -89,7 +89,7 @@ const createWorkspaceBranchSchema = z.object({
 const otpSendSchema = z.object({
   phone: z.string().regex(/^\d{10}$/, "Must be a 10-digit mobile number").optional(),
   email: z.string().email().optional(),
-  channel: z.enum(["whatsapp", "sms"]).optional(),
+  channel: z.enum(["whatsapp", "sms", "email"]).optional(),
 });
 
 const otpVerifySchema = z.object({
@@ -255,7 +255,7 @@ export async function sendLoginOtp(req: Request, res: Response, next: NextFuncti
     const body = otpSendSchema.parse(req.body);
     const clientIp = getClientIp(req);
 
-    if (env.LOGIN_OTP_CHANNEL === "email") {
+    if (body.channel === "email" || (!body.phone && body.email)) {
       const email = body.email?.trim().toLowerCase();
       if (!email) {
         res.status(400).json({
@@ -505,14 +505,8 @@ export async function verifyLoginOtp(req: Request, res: Response, next: NextFunc
       res.status(401).json({ data: null, error: { message: "Invalid or expired OTP" } });
       return;
     }
-    const email = env.LOGIN_OTP_CHANNEL === "email" ? body.email?.trim().toLowerCase() : undefined;
-    if (env.LOGIN_OTP_CHANNEL === "email" && !email) {
-      res.status(400).json({
-        data: null,
-        error: { message: "Enter the email address on your account.", code: "EMAIL_REQUIRED" },
-      });
-      return;
-    }
+    // An emailed code is bound to its address, so a mobile-number verify can't consume it.
+    const email = body.phone ? undefined : body.email?.trim().toLowerCase();
     const user = email
       ? await findActiveUserByEmail(email)
       : body.phone
