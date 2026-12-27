@@ -155,7 +155,7 @@ export async function sendCustomerCredentialsWhatsApp(opts: {
   const contentSid =
     env.TWILIO_CUSTOMER_WELCOME_CONTENT_SID?.trim() ||
     env.TWILIO_CUSTOMER_PORTAL_TEMPLATE_SID?.trim() ||
-    "HXa15928c2342c1604e358f8152a79dd45";
+    "HXbb23ba1d550c3c57e4d2d5339de7381d";
 
   try {
     const result = await sendWhatsAppMessage(opts.phone, {

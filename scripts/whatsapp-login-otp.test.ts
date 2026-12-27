@@ -231,11 +231,11 @@ describe("WhatsApp Login OTP & Security Hardening", () => {
       try {
         (env as any).TWILIO_WHATSAPP_FROM = "whatsapp:+14155238886";
         (env as any).TWILIO_OTP_TEMPLATE_SID = undefined;
-        (env as any).TWILIO_AUTH_OTP_CONTENT_SID = "HXf1c8e1cbd228b0ab0700445712169f1e";
+        (env as any).TWILIO_AUTH_OTP_CONTENT_SID = "HX30675f5e22a62a0894e9ee80a397e81a";
         assert.equal(isTwilioWhatsAppOtpEnabled(), true);
 
         (env as any).TWILIO_AUTH_OTP_CONTENT_SID = undefined;
-        (env as any).TWILIO_OTP_TEMPLATE_SID = "HXf1c8e1cbd228b0ab0700445712169f1e";
+        (env as any).TWILIO_OTP_TEMPLATE_SID = "HX30675f5e22a62a0894e9ee80a397e81a";
         assert.equal(isTwilioWhatsAppOtpEnabled(), true);
       } finally {
         (env as any).TWILIO_OTP_TEMPLATE_SID = origSid;

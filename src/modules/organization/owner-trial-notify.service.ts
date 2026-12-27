@@ -376,10 +376,10 @@ export async function notifyOwnerPlanActivated(opts: {
 
   const preferredCtaSid =
     env.TWILIO_OWNER_PLAN_ACTIVATED_CTA_TEMPLATE_SID ||
-    "HXfbf3b4948abc69e59bf39ec8f4c78f79";
+    "HX4adac8c2f31c963bb0a7fde4ff8a9349";
   const fallbackTextSid =
     env.TWILIO_OWNER_PLAN_ACTIVATED_BILL_TEMPLATE_SID ||
-    "HX519e8ed8ae401b9607430c373c2e9c43";
+    "HXb7f4697f6615fd3f2b6fe556797297d0";
 
   const waPayload = whatsappTemplateOrBody(preferredCtaSid, ctaTemplateVars, waBody);
   const waFallbackPayload =

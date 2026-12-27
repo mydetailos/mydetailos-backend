@@ -28,16 +28,15 @@ describe("Customer Welcome WhatsApp Template & Parameters", () => {
     });
   });
 
-  it("supports TWILIO_CUSTOMER_WELCOME_CONTENT_SID or fallback default HX2656ed64ee960fb6995f9211b4b71c72", () => {
+  it("supports TWILIO_CUSTOMER_WELCOME_CONTENT_SID or fallback default HXbb23ba1d550c3c57e4d2d5339de7381d", () => {
     const validSids = [
-      "HX2656ed64ee960fb6995f9211b4b71c72",
-      "HXc25b2ea428f2a532f4356c73ff02e76c",
-      "HXa15928c2342c1604e358f8152a79dd45",
+      "HXbb23ba1d550c3c57e4d2d5339de7381d",
+      "HX84fb82a394a7e69799ef3420c9827d68",
     ];
     const resolved =
       env.TWILIO_CUSTOMER_WELCOME_CONTENT_SID?.trim() ||
       env.TWILIO_CUSTOMER_PORTAL_TEMPLATE_SID?.trim() ||
-      "HX2656ed64ee960fb6995f9211b4b71c72";
+      "HXbb23ba1d550c3c57e4d2d5339de7381d";
 
     assert.ok(validSids.includes(resolved), `Expected ${resolved} to be in ${validSids}`);
   });
@@ -46,25 +45,24 @@ describe("Customer Welcome WhatsApp Template & Parameters", () => {
     const customerWelcomeSid =
       env.TWILIO_CUSTOMER_WELCOME_CONTENT_SID?.trim() || env.TWILIO_CUSTOMER_PORTAL_TEMPLATE_SID?.trim();
     assert.ok(
-      customerWelcomeSid === "HX2656ed64ee960fb6995f9211b4b71c72" ||
-        customerWelcomeSid === "HXc25b2ea428f2a532f4356c73ff02e76c" ||
-        customerWelcomeSid === "HXa15928c2342c1604e358f8152a79dd45"
+      customerWelcomeSid === "HXbb23ba1d550c3c57e4d2d5339de7381d" ||
+        customerWelcomeSid === "HX84fb82a394a7e69799ef3420c9827d68"
     );
     assert.equal(
       env.TWILIO_AUTH_OTP_CONTENT_SID?.trim() || env.TWILIO_OTP_TEMPLATE_SID?.trim(),
-      "HXf1c8e1cbd228b0ab0700445712169f1e"
+      "HX30675f5e22a62a0894e9ee80a397e81a"
     );
     assert.equal(
       env.TWILIO_SERVICE_REMINDER_CONTENT_SID?.trim() || env.TWILIO_SERVICE_REMINDER_TEMPLATE_SID?.trim(),
-      "HX7eb233c8252b14bee9403c8eb4bd1fea"
+      "HXd8cf20fdcb5badd5e482954213afa78f"
     );
     assert.equal(
       env.TWILIO_PAYMENT_PENDING_CONTENT_SID?.trim() || env.TWILIO_PAYMENT_PENDING_TEMPLATE_SID?.trim(),
-      "HX429538b3d8638a6ef9c0aff78dc0c933"
+      "HX1d70033a4bd7e7856f5304c0ea5963b0"
     );
     assert.equal(
       env.TWILIO_INSPECTION_REPORT_CONTENT_SID?.trim() || env.TWILIO_INSPECTION_TEMPLATE_SID?.trim(),
-      "HXe3ca0b811651060e2d338d598eef2270"
+      "HX594ee70c444ae11d6336984d31f975eb"
     );
   });
 

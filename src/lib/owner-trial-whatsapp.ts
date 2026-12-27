@@ -224,7 +224,7 @@ export function buildOwnerPaymentLinkWhatsAppMessage(opts: {
   ].join("\n");
 }
 
-/** Variables for Twilio template `trial_expired_v1` (HX0d17b4d75645d165b231a0d86b32e876). */
+/** Variables for Twilio template `trial_expired_v1_w2` (HXd66b1f003c93d1ba5fbc43ca3d2f1582). */
 export function ownerTrialExpiredTemplateVariables(opts: {
   ownerName: string;
   organizationName: string;
@@ -239,7 +239,7 @@ export function ownerTrialExpiredTemplateVariables(opts: {
   };
 }
 
-/** Variables for Twilio template `subscription_expired_v1` (HX54f7800d178682b39fdbfe1e3f329497). */
+/** Variables for Twilio template `subscription_expired_v1_w2` (HXe813bf5bf78b5c2fc036944e684952d9). */
 export function ownerSubscriptionExpiredTemplateVariables(opts: {
   ownerName: string;
   organizationName: string;
@@ -297,7 +297,7 @@ export function buildOwnerSubscriptionExpiredWhatsAppMessage(opts: {
   ].join("\n");
 }
 
-/** Variables for Twilio template `trial_expiring_reminder_v1` (HX45af808870cab6c07b1fbee3f5b4f80a). */
+/** Variables for Twilio template `trial_expiring_reminder_v1_w2` (HXd0df5af4e0e7d028854c1263109a2b0c). */
 export function ownerTrialExpiringReminderTemplateVariables(opts: {
   ownerName: string;
   organizationName: string;
@@ -314,7 +314,7 @@ export function ownerTrialExpiringReminderTemplateVariables(opts: {
   };
 }
 
-/** Variables for Twilio template `sub_expiring_reminder_v1` (HX25e04dd54564f85f7a27b1269952d8db). */
+/** Variables for Twilio template `sub_expiring_reminder_v1_w2` (HX3f2e09e3bfe683bc28d593f63938a0f0). */
 export function ownerSubscriptionExpiringReminderTemplateVariables(opts: {
   ownerName: string;
   organizationName: string;
