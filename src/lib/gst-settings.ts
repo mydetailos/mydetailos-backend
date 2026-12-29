@@ -4,12 +4,9 @@
  */
 import { getCollectionItem } from "../modules/collections/app-json-store.js";
 import { SINGLETON_ENTITY_ID } from "../constants/json-collections.js";
-import { SimpleCache } from "./simple-cache.js";
+import { gstStatusCache } from "./app-settings-cache.js";
 
 export type GstRegistrationStatus = "REGISTERED" | "NOT_REGISTERED";
-
-/** Cache appSettings GST status per org for 60 seconds. */
-const gstStatusCache = new SimpleCache<GstRegistrationStatus>(60_000);
 
 /** Matches frontend default when appSettings row is missing. */
 export async function getOrgGstRegistrationStatus(

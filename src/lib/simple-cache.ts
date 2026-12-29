@@ -14,6 +14,7 @@ interface CacheEntry<T> {
 
 export class SimpleCache<T> {
   private readonly store = new Map<string, CacheEntry<T>>();
+  private generation = 0;
 
   constructor(private readonly ttlMs: number) {}
 
@@ -32,10 +33,12 @@ export class SimpleCache<T> {
   }
 
   invalidate(key: string): void {
+    this.generation++;
     this.store.delete(key);
   }
 
   invalidateAll(): void {
+    this.generation++;
     this.store.clear();
   }
 
@@ -43,8 +46,10 @@ export class SimpleCache<T> {
   async getOrLoad(key: string, loader: () => Promise<T>): Promise<T> {
     const cached = this.get(key);
     if (cached !== undefined) return cached;
+    const generation = this.generation;
     const value = await loader();
-    this.set(key, value);
+    // Skip caching a value loaded while an invalidation happened.
+    if (generation === this.generation) this.set(key, value);
     return value;
   }
 }

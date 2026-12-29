@@ -13,6 +13,7 @@ import {
 } from "../../constants/json-collections.js";
 import { applyCollectionBranchScope } from "../../lib/data-scope.js";
 import { AppError } from "../../lib/app-error.js";
+import { invalidateAppSettingsCaches } from "../../lib/app-settings-cache.js";
 import { normalizeActivityLogPayload } from "../../services/activity-logger.service.js";
 
 function isPickupDropWriteBlocked(): boolean {
@@ -340,6 +341,8 @@ export async function upsertCollectionItem(
     },
     update: { payload: pObj as import("@prisma/client").Prisma.InputJsonObject, organizationId },
   });
+
+  if (collection === "appSettings") invalidateAppSettingsCaches(organizationId);
 
   // Generic activity log (skip if activityLogs collection itself or if explicitly bypassed)
   if (ctx && ctx.userId && collection !== "activityLogs" && !ctx.skipGenericActivityLog) {
