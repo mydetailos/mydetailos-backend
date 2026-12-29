@@ -37,6 +37,7 @@ import {
   clearPasswordResetForUser,
   isPasswordResetTokenPending,
 } from "./password-reset.service.js";
+import { resolvePasswordResetOrigin } from "./password-reset-origin.js";
 import { strongPasswordSchema } from "../../lib/password-policy.js";
 import { updateUserApi } from "../users/user-api.service.js";
 import { persistAvatarFile } from "../../services/object-storage.service.js";
@@ -693,11 +694,11 @@ export async function forgotPassword(req: Request, res: Response, next: NextFunc
     if (user) {
       const plainToken = createPasswordResetPlainToken();
       await issuePasswordResetForUser(user.id, plainToken);
-      const firstOrigin = (env.FRONTEND_ORIGIN ?? "")
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean)[0] ?? "http://localhost:3000";
-      const base = firstOrigin.replace(/\/+$/, "");
+      const base = resolvePasswordResetOrigin({
+        frontendOrigin: env.FRONTEND_ORIGIN,
+        workshopAppOrigin: process.env.WORKSHOP_APP_ORIGIN,
+        isProduction: isProduction || process.env.RENDER === "true",
+      });
       const resetUrl = `${base}/reset-password?token=${encodeURIComponent(plainToken)}`;
 
       if (mailOk) {
