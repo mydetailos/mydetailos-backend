@@ -13,8 +13,8 @@ import {
   listCollectionItems,
   replaceCollectionArray,
   upsertCollectionItem,
-  deleteCollectionItem,
 } from "../collections/app-json-store.js";
+import { deleteJobCardCascade } from "./job-card-delete.service.js";
 
 import type { CollectionWriteContext } from "../collections/collection.dispatcher.js";
 
@@ -126,5 +126,5 @@ export async function replaceJobCards(
 }
 
 export async function deleteJobCard(organizationId: string, entityId: string): Promise<boolean> {
-  return deleteCollectionItem("jobCards", entityId, organizationId);
+  return deleteJobCardCascade(organizationId, entityId);
 }
