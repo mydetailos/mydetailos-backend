@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { reverseJobCardStock } from "../src/modules/job-cards/job-card-stock-reversal.js";
 import { rewardReversal } from "../src/modules/job-cards/job-card-delete.service.js";
+import { removeInvoiceReceiptsFromCashBank } from "../src/modules/job-cards/job-card-cash-bank-reversal.js";
 
 const now = "2026-01-01T00:00:00.000Z";
 const out = (extra: Record<string, unknown> = {}) => ({
@@ -63,5 +64,37 @@ describe("rewardReversal", () => {
 
   it("ignores unpaid invoices", () => {
     assert.equal(rewardReversal({ subtotal: 1000, grandTotal: 1000, payments: [] }, 1), null);
+  });
+});
+
+describe("removeInvoiceReceiptsFromCashBank", () => {
+  it("removes invoice receipts and restores the account balance", () => {
+    const result = removeInvoiceReceiptsFromCashBank({
+      invoices: [{ id: "inv-1", invoiceNumber: "INV-1" }],
+      accounts: [{ id: "cash", balance: 1500 }],
+      transactions: [
+        { id: "t3", accountId: "cash", date: "2026-01-03", received: 200, balanceAfter: 1500, notes: "Payment received for INV-1" },
+        { id: "t2", accountId: "cash", date: "2026-01-02", invoiceId: "inv-1", received: 300, balanceAfter: 1300 },
+        { id: "t1", accountId: "cash", date: "2026-01-01", received: 1000, balanceAfter: 1000, notes: "Opening" },
+      ],
+    });
+    assert.equal(result.removed.length, 2);
+    assert.deepEqual(result.transactions.map((t) => t.id), ["t1"]);
+    assert.equal(result.accounts[0].balance, 1000);
+    assert.equal(result.transactions[0].balanceAfter, 1000);
+  });
+
+  it("keeps receipts for other invoices", () => {
+    const result = removeInvoiceReceiptsFromCashBank({
+      invoices: [{ id: "inv-1", invoiceNumber: "INV-1" }],
+      accounts: [{ id: "cash", balance: 500 }],
+      transactions: [
+        { id: "keep", accountId: "cash", date: "2026-01-02", received: 200, balanceAfter: 500, notes: "Payment received for INV-2" },
+        { id: "drop", accountId: "cash", date: "2026-01-01", received: 300, balanceAfter: 300, notes: "Payment received for INV-1" },
+      ],
+    });
+    assert.deepEqual(result.transactions.map((t) => t.id), ["keep"]);
+    assert.equal(result.accounts[0].balance, 200);
+    assert.equal(result.transactions[0].balanceAfter, 200);
   });
 });

@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { SINGLETON_ENTITY_ID, singletonStorageEntityId } from "../../constants/json-collections.js";
 import { reverseJobCardStock } from "./job-card-stock-reversal.js";
+import { removeInvoiceReceiptsFromCashBank } from "./job-card-cash-bank-reversal.js";
 
 type Doc = Record<string, any>;
 type Row = { entityId: string; payload: Doc };
@@ -28,13 +29,13 @@ export function rewardReversal(invoice: Doc, pointsPer100: number) {
 }
 
 /**
- * Deletes a job card with its invoices and their audit trail, and returns the stock it used.
+ * Deletes a job card with its invoices, cash-bank receipts and audit trail, and returns the stock it used.
  */
 export async function deleteJobCardCascade(organizationId: string, jobCardId: string): Promise<boolean> {
   return prisma.$transaction(
     async (tx) => {
-      // Share the snapshot locks so a concurrent inventory snapshot can't interleave.
-      for (const collection of ["branchStocks", "parts", "stockMovements"]) {
+      // Share the snapshot locks so a concurrent inventory or cash-bank write can't interleave.
+      for (const collection of ["branchStocks", "parts", "stockMovements", "cashBank"]) {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`appJsonRow:${organizationId}:${collection}`}))`;
       }
 
@@ -162,6 +163,38 @@ export async function deleteJobCardCascade(organizationId: string, jobCardId: st
         await tx.appJsonRow.deleteMany({
           where: { collection: "invoices", organizationId, entityId: { in: invoiceIds } },
         });
+
+        const cashBankRows = await tx.appJsonRow.findMany({
+          where: {
+            collection: "cashBank",
+            organizationId,
+            entityId: { in: [singletonStorageEntityId(organizationId), SINGLETON_ENTITY_ID] },
+          },
+        });
+        const cashBankRow =
+          cashBankRows.find((row) => row.entityId !== SINGLETON_ENTITY_ID) ?? cashBankRows[0];
+        const cashBank = cashBankRow?.payload && typeof cashBankRow.payload === "object"
+          ? (cashBankRow.payload as Doc)
+          : null;
+        if (cashBankRow && cashBank) {
+          const cleaned = removeInvoiceReceiptsFromCashBank({
+            invoices: invoices.map(({ entityId, payload }) => ({ ...payload, id: entityId })),
+            accounts: Array.isArray(cashBank.accounts) ? cashBank.accounts : [],
+            transactions: Array.isArray(cashBank.transactions) ? cashBank.transactions : [],
+          });
+          if (cleaned.removed.length) {
+            await tx.appJsonRow.update({
+              where: { collection_entityId: { collection: "cashBank", entityId: cashBankRow.entityId } },
+              data: {
+                payload: json({
+                  ...cashBank,
+                  accounts: cleaned.accounts,
+                  transactions: cleaned.transactions,
+                }),
+              },
+            });
+          }
+        }
       }
 
       await tx.$executeRaw`
